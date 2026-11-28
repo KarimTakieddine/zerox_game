@@ -1,4 +1,5 @@
 #include <zerox_audio.h>
+#include <zerox_entity_section.h>
 #include <zerox_texture.h>
 
 #include "zerox_game.h"
@@ -259,7 +260,7 @@ namespace ZeroXGame
         return { .input = input };
     }
 
-    bool loadLevel(const ZeroXBridge::GameContext* context, GameAllocator* allocator, size_t index)
+    uint64_t loadLevel(const ZeroXBridge::GameContext* context, GameAllocator* allocator, size_t index)
     {
         const GameMemoryView gameMemoryView = readGameMemory(reinterpret_cast<unsigned char*>(allocator->peek()));
         const size_t reservedByteSize       = getReservedByteSize(gameMemoryView);
@@ -269,7 +270,7 @@ namespace ZeroXGame
         const auto levels = gameMemoryView.levels;
         if (index >= levels.size())
         {
-            return false;
+            return 0;
         }
 
         const auto* level = gameMemoryView.levels.data() + index;
@@ -425,6 +426,7 @@ namespace ZeroXGame
 
         size_t sectionOffset = reservedByteSize + sizeof(MemoryHeader) + sizeof(LevelView);
 
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(backgroundCount), .type = MemoryType::ENTITY_READ_DESCRIPTOR, .size = sizeof(ZeroXBridge::EntityReadDescriptor) });
         auto* backgroundDescriptors = allocator->requestMemoryArray<ZeroXBridge::EntityReadDescriptor>(backgroundCount);
         for (size_t i = 0; i < backgroundCount; ++i)
         {
@@ -441,6 +443,7 @@ namespace ZeroXGame
         };
 
         const size_t tileSpriteCount = obstacleCount + movingPlatformCount;
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(tileSpriteCount), .type = MemoryType::ENTITY_READ_DESCRIPTOR, .size = sizeof(ZeroXBridge::EntityReadDescriptor) });
         auto* tiledSpriteDescriptors = allocator->requestMemoryArray<ZeroXBridge::EntityReadDescriptor>(tileSpriteCount);
 
         for (size_t i = 0; i < obstacleCount; ++i)
@@ -464,8 +467,9 @@ namespace ZeroXGame
             .descriptorCount    = tileSpriteCount
         };
 
-        const size_t spriteCount    = skullCount + mounsCount + playerCount;
-        auto* spriteDescriptors     = allocator->requestMemoryArray<ZeroXBridge::EntityReadDescriptor>(spriteCount);
+        const size_t spriteCount = skullCount + mounsCount + playerCount;
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(spriteCount), .type = MemoryType::ENTITY_READ_DESCRIPTOR, .size = sizeof(ZeroXBridge::EntityReadDescriptor) });
+        auto* spriteDescriptors = allocator->requestMemoryArray<ZeroXBridge::EntityReadDescriptor>(spriteCount);
 
         for (size_t i = 0; i < skullCount; ++i)
         {
@@ -497,6 +501,7 @@ namespace ZeroXGame
 
         sectionOffset += sizeof(MemoryHeader);
 
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(colliderCount), .type = MemoryType::ENTITY_READ_DESCRIPTOR, .size = sizeof(ZeroXBridge::EntityReadDescriptor) });
         auto* colliderDescriptors = allocator->requestMemoryArray<ZeroXBridge::EntityReadDescriptor>(colliderCount);
         for (size_t i = 0; i < colliderCount; ++i)
         {
@@ -512,7 +517,9 @@ namespace ZeroXGame
             .descriptorCount    = colliderCount
         };
 
-        return true;
+        allocator->requestMemory<MemoryHeader>();
+
+        return sectionOffset;
     }
 
     void updateGame(GameAllocator* allocator, double deltaTime)
@@ -531,20 +538,5 @@ namespace ZeroXGame
             deltaTime,
             fixedDeltaTime,
             &physicsAccumulator);
-    }
-
-    RenderDescriptor initializeRenderDescriptor(const GameAllocator* allocator)
-    {
-        unsigned char* allocatorStart = reinterpret_cast<unsigned char*>(allocator->peek());
-
-        const GameMemoryView gameMemory = readGameMemory(allocatorStart);
-        const LiveMemoryView liveMemory = readLiveMemory(allocatorStart + getReservedByteSize(gameMemory));
-
-        const auto entitySections = liveMemory.entitySections;
-
-        return {
-            .entitySections     = entitySections.data(),
-            .entitySectionCount = static_cast<uint64_t>(entitySections.size())
-        };
     }
 }
