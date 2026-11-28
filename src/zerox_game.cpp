@@ -1,13 +1,13 @@
 #include <zerox_audio.h>
+#include <zerox_entity_section.h>
 #include <zerox_texture.h>
 
-#include "zerox_enemy_types.h"
 #include "zerox_game.h"
-#include "zerox_game_animation.h"
 #include "zerox_game_globals.h"
 #include "zerox_game_logic.h"
 #include "zerox_game_transform.h"
-#include "zerox_obstacle_types.h"
+
+#include "zerox_game_memory_reader.hpp"
 
 namespace
 {
@@ -34,8 +34,9 @@ namespace
         const unsigned int columnCount  { animationRegion.width / frameWidth };
         const unsigned int rowCount     { animationRegion.height / frameHeight };
 
-        animation->frameCount   = *allocator->requestMemory<uint64_t>(static_cast<uint64_t>(rowCount * columnCount));
-        animation->frames       = allocator->requestMemoryArray<AnimationFrame>(animation->frameCount);
+        const size_t frameCount = static_cast<size_t>(rowCount) * columnCount;
+
+        auto* frames = allocator->requestMemoryArray<AnimationFrame>(frameCount);
 
         const glm::vec2 uvScale = {
             static_cast<float>(frameWidth) / sampleRegion.width,
@@ -53,12 +54,15 @@ namespace
             {
                 const size_t flattenedIndex = static_cast<size_t>(row * columnCount) + column;
 
-                *(animation->frames + flattenedIndex) = {
+                *(frames + flattenedIndex) = {
                     .uvScale    = uvScale,
                     .uvOffset   = uvOffset + glm::vec2{ column * uvScale.x, row * uvScale.y }
                 };
             }
         }
+
+        animation->frames       = frames;
+        animation->frameCount   = frameCount;
     }
 }
 
@@ -69,6 +73,8 @@ namespace ZeroXGame
     using ZeroXBridge::EntitySectionFlags;
     using ZeroXBridge::EntityReadDescriptor;
     using ZeroXBridge::RenderDescriptor;
+    using ZeroXBridge::MemoryHeader;
+    using ZeroXBridge::MemoryType;
 
     void setEngineFunctions(const ZeroXBridge::EngineFunctions* engineFunctions)
     {
@@ -77,22 +83,20 @@ namespace ZeroXGame
 
     ZeroXBridge::GameContext initializeGame(GameAllocator* allocator, const ZeroXBridge::EngineFunctions* engineFunctions)
     {
-        ZeroXBridge::GameContext context = { .input = allocator->requestMemory<ZeroXBridge::Input>() };
-
         if (!allocator || !engineFunctions)
         {
-            return context;
+            return { };
         }
 
         setEngineFunctions(engineFunctions);
 
         if (!ZeroXBridge::isValid(globalEngineFunctions))
         {
-            return context;
+            return { };
         }
 
         constexpr const char* textureFiles[1] = {
-            "./textures/the_mega_texture.png"
+            "../../../textures/the_mega_texture.png"
         };
 
         ZeroXBridge::Texture theMegaTexture = {
@@ -108,8 +112,8 @@ namespace ZeroXGame
         engineFunctions->uploadTextures(engineFunctions->handle, textureFiles, &theMegaTexture, 1);
 
         constexpr const char* textureArrayFiles[2] = {
-            "./textures/test_background_0.png",
-            "./textures/test_background_1.png"
+            "../../../textures/test_background_0.png",
+            "../../../textures/test_background_1.png"
         };
 
         ZeroXBridge::Texture backgroundTexture = {
@@ -128,446 +132,411 @@ namespace ZeroXGame
             .type   = ZeroXBridge::SoundType::SOUND_EFFECT,
             .flags  = ZeroXBridge::SoundFlags::NONE
         };
-        engineFunctions->allocateAudio(engineFunctions->handle, "./audio/character_jump.mp3", &characterJumpSound);
+        engineFunctions->allocateAudio(engineFunctions->handle, "../../../audio/character_jump.mp3", &characterJumpSound);
 
-        const auto levelCount   = *allocator->requestMemory<uint64_t>(1);
-        auto* levels            = allocator->requestMemoryArray<Level>(1);
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = 1, .type = MemoryType::INPUT, .size = sizeof(ZeroXBridge::Input) });
+        auto* input = allocator->requestMemoryArray<ZeroXBridge::Input>(1);
 
-        const auto backgroundCount  = *allocator->requestMemory<uint64_t>(2);
-        auto* backgrounds           = allocator->requestMemoryArray<Background>(backgroundCount);
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = 1, .type = static_cast<MemoryType>(GameMemoryType::LEVEL), .size = sizeof(LevelView) });
+        auto* levels = allocator->requestMemoryArray<LevelView>(1);
 
-        setPosition(backgrounds[0].entity.renderEntity.transform, { 0.0f, 0.0f });
-        setLocalScale(backgrounds[0].entity.renderEntity.transform, { 33.0f, 16.875f });
+        const size_t animationCount{ 5 };
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(animationCount), .type = static_cast<MemoryType>(GameMemoryType::ANIMATION), .size = sizeof(Animation)});
+        auto* animations = allocator->requestMemoryArray<Animation>(animationCount);
 
-        setPosition(backgrounds[1].entity.renderEntity.transform, { 0.0f, 0.0f });
-        setLocalScale(backgrounds[1].entity.renderEntity.transform, { 33.0f, 16.875f });
+        // Build level(s):
 
-        levels->backgrounds     = backgrounds;
-        levels->backgroundCount = backgroundCount;
+        auto configureTransform = [](ZeroXBridge::Transform& transform, const glm::vec2& position = { 0.0f, 0.0f }, const glm::vec2& localScale = { 1.0f, 1.0f }) -> void {
+            setPosition(transform, position);
+            setLocalScale(transform, localScale);
+        };
 
-        const auto playerCount  = *allocator->requestMemory<uint64_t>(1);
-        auto* players           = allocator->requestMemoryArray<Player>(playerCount);
+        auto configureCollider = [](Collider2D& collider, const glm::vec2& size = { 1.0f, 1.0f }, const glm::vec2& normal = { 0.0f, 0.0f }) -> void {
+            collider.size   = size;
+            collider.normal = normal;
+        };
+
+        auto configureMaterial = [](ZeroXBridge::Material& material, const glm::vec2& uvScale = { 1.0f, 1.0f }, const glm::vec2& uvOffset = { 0.0f, 0.0f }, uint64_t tileSizeX = 1, uint64_t tileSizeY = 1) -> void {
+            material.uvScale    = uvScale;
+            material.uvOffset   = uvOffset;
+            material.tileSizeX  = tileSizeX;
+            material.tileSizeY  = tileSizeY;
+        };
+
+            // -> Configure background(s):
+
+        constexpr size_t backgroundCount{ 2 };
+        auto* backgrounds = allocator->requestMemoryArray<Background>(backgroundCount);
+
+        configureTransform(backgrounds[0].entity.renderEntity.transform, { 0.0f, 0.0f }, { 33.0f, 16.875f });
+        backgrounds[0].entity.renderEntity.layer    = 1;
+        backgrounds[0].scrollSpeed                  = { -0.0375f, 0.0f };
+
+        configureTransform(backgrounds[1].entity.renderEntity.transform, { 0.0f, 0.0f }, { 33.0f, 16.875f });
+        backgrounds[1].entity.renderEntity.layer    = 0;
+        backgrounds[1].scrollSpeed                  = { 0.0625f, 0.0f };
+
+            // -> Configure obstacle(s):
+
+        constexpr size_t obstacleCount{ 4 };
+        auto* obstacles = allocator->requestMemoryArray<Obstacle>(obstacleCount);
+
+        configureTransform(obstacles[0].gameEntity.renderEntity.transform, { -15.25f, 0.0f }, { 1.0f, 18.0f });
+        configureCollider(obstacles[0].collider, { 1.0f, 18.0f }, { 1.0f, 0.0f });
+        configureMaterial(obstacles[0].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.125f, 0.9375f }, 1, 18);
+
+        configureTransform(obstacles[1].gameEntity.renderEntity.transform, { 15.25f, 0.0f }, { 1.0f, 18.0f });
+        configureCollider(obstacles[1].collider, { 1.0f, 18.0f }, { -1.0f, 0.0f });
+        configureMaterial(obstacles[1].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.125f, 0.9375f }, 1, 18);
+
+        configureTransform(obstacles[2].gameEntity.renderEntity.transform, { 0.0f, -8.0f }, { 32.0f, 1.0f });
+        configureCollider(obstacles[2].collider, { 32.0f, 1.0f }, { 0.0f, 1.0f });
+        configureMaterial(obstacles[2].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.0f, 0.9375f }, 16);
+
+        configureTransform(obstacles[3].gameEntity.renderEntity.transform, { 0.0f, 8.0f }, { 32.0f, 1.0f });
+        configureCollider(obstacles[3].collider, { 32.0f, 1.0f }, { 0.0f, -1.0f });
+        configureMaterial(obstacles[3].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.0625f, 0.9375f }, 16);
+
+            // -> Configure moving platforms(s):
+
+        constexpr size_t movingPlatformCount{ 1 };
+        auto* movingPlatforms = allocator->requestMemoryArray<MovingPlatform>(movingPlatformCount);
+
+        configureTransform(movingPlatforms[0].obstacle.gameEntity.renderEntity.transform, { -6.0f, 2.0f }, { 4.0f, 1.0f });
+        configureCollider(movingPlatforms[0].obstacle.collider, { 4.0f, 1.0f }, { 0.0f, 1.0f });
+        configureMaterial(movingPlatforms[0].obstacle.gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.0f, 0.9375f }, 2);
+
+        movingPlatforms[0].switchTime   = 8.0f;
+        movingPlatforms[0].velocity     = { -0.0f, -1.5f };
+
+            // -> Configure skull(s):
+        
+        constexpr size_t skullCount{ 4 };
+        auto* skulls = allocator->requestMemoryArray<Skull>(skullCount);
+
+        setPosition(skulls[0].gameEntity.renderEntity.transform, { 3.0f, 0.0f });
+        configureMaterial(skulls[0].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.0f, 0.1875f });
+
+        setPosition(skulls[1].gameEntity.renderEntity.transform, { 6.0f, 0.0f });
+        configureMaterial(skulls[1].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.0f, 0.1875f });
+
+        setPosition(skulls[2].gameEntity.renderEntity.transform, { 9.0f, 0.0f });
+        configureMaterial(skulls[2].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.0f, 0.1875f });
+
+        setPosition(skulls[3].gameEntity.renderEntity.transform, { 12.0f, 0.0f });
+        configureMaterial(skulls[3].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.0f, 0.1875f });
+
+            // -> Configure Mouns(s):
+
+        constexpr size_t mounsCount{ 1 };
+        auto* mounsList = allocator->requestMemoryArray<Mouns>(mounsCount);
+
+        setPosition(mounsList[0].gameEntity.renderEntity.transform, { 7.0f, -4.0f });
+        configureMaterial(mounsList[0].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.0f, 0.125f });
+
+            // -> Configure Player(s):
+
+        constexpr size_t playerCount{ 1 };
+        auto* players = allocator->requestMemoryArray<Player>(playerCount);
 
         setPosition(players[0].gameEntity.renderEntity.transform, { 0.0f, 0.0f });
         players[0].gameEntity.renderEntity.material.uvScale = { 0.0625f, 0.0625f };
 
-        levels->players     = players;
-        levels->playerCount = playerCount;
+        levels->backgrounds     = std::span<Background>(backgrounds, backgroundCount);
+        levels->obstacles       = std::span<Obstacle>(obstacles, obstacleCount);
+        levels->movingPlatforms = std::span<MovingPlatform>(movingPlatforms, movingPlatformCount);
+        levels->skulls          = std::span<Skull>(skulls, skullCount);
+        levels->mounsList       = std::span<Mouns>(mounsList, mounsCount);
+        levels->players         = std::span<Player>(players, playerCount);
 
-        const auto skullCount   = *allocator->requestMemory<uint64_t>(4);
-        auto* skulls            = allocator->requestMemoryArray<Skull>(skullCount);
+            // -> Configure Animations(s):
 
-        setPosition(skulls[0].gameEntity.renderEntity.transform, { 3.0f, 0.0f });
-        skulls[0].gameEntity.renderEntity.material.uvScale     = { 0.0625f, 0.0625f };
-        skulls[0].gameEntity.renderEntity.material.uvOffset    = { 0.0f, 0.1875f };
+        ::allocateFrames(allocator, animations, { .x = 0, .y = 0, .width = 1024, .height = 1024 }, { .x = 0, .y = 64, .width = 512, .height = 64 }, 64, 64);
+        ::allocateFrames(allocator, animations + 1, { .x = 0, .y = 0, .width = 1024, .height = 1024 }, { .x = 832, .y = 0, .width = 192, .height = 64 }, 64, 64);
+        ::allocateFrames(allocator, animations + 2, { .x = 0, .y = 0, .width = 1024, .height = 1024 }, { .x = 320, .y = 0, .width = 320, .height = 64 }, 64, 64);
+        ::allocateFrames(allocator, animations + 3, { .x = 0, .y = 0, .width = 1024, .height = 1024 }, { .x = 640, .y = 0, .width = 196, .height = 64 }, 64, 64);
+        ::allocateFrames(allocator, animations + 4, { .x = 0, .y = 0, .width = 1024, .height = 1024 }, { .x = 0, .y = 0, .width = 320, .height = 64 }, 64, 64);
 
-        setPosition(skulls[1].gameEntity.renderEntity.transform, { 6.0f, 0.0f });
-        skulls[1].gameEntity.renderEntity.material.uvScale     = { 0.0625f, 0.0625f };
-        skulls[1].gameEntity.renderEntity.material.uvOffset    = { 0.0f, 0.1875f };
-
-        setPosition(skulls[2].gameEntity.renderEntity.transform, { 9.0f, 0.0f });
-        skulls[2].gameEntity.renderEntity.material.uvScale     = { 0.0625f, 0.0625f };
-        skulls[2].gameEntity.renderEntity.material.uvOffset    = { 0.0f, 0.1875f };
-
-        setPosition(skulls[3].gameEntity.renderEntity.transform, { 12.0f, 0.0f });
-        skulls[3].gameEntity.renderEntity.material.uvScale     = { 0.0625f, 0.0625f };
-        skulls[3].gameEntity.renderEntity.material.uvOffset    = { 0.0f, 0.1875f };
-
-        levels->skulls      = skulls;
-        levels->skullCount  = skullCount;
-
-        const auto mounsCount   = *allocator->requestMemory<uint64_t>(1);
-        auto* mounsList         = allocator->requestMemoryArray<Mouns>(mounsCount);
-
-        setPosition(mounsList[0].gameEntity.renderEntity.transform, { 7.0f, -4.0f });
-        mounsList[0].gameEntity.renderEntity.material.uvScale = { 0.0625f, 0.0625f };
-        mounsList[0].gameEntity.renderEntity.material.uvOffset = { 0.0f, 0.125f };
-
-        levels->mounsList   = mounsList;
-        levels->mounsCount  = mounsCount;
-
-        const auto obstacleCount    = *allocator->requestMemory<uint64_t>(4);
-        auto* obstacles             = allocator->requestMemoryArray<Obstacle>(obstacleCount);
-
-        setPosition(obstacles[0].gameEntity.renderEntity.transform, { -15.25f, 0.0f });
-        setLocalScale(obstacles[0].gameEntity.renderEntity.transform, { 1.0f, 18.0f });
-        obstacles[0].collider = { .size = { 1.0f, 18.0f }, .normal = { 1.0f, 0.0f } };
-
-        setPosition(obstacles[1].gameEntity.renderEntity.transform, { 15.25f, 0.0f });
-        setLocalScale(obstacles[1].gameEntity.renderEntity.transform, { 1.0f, 18.0f });
-        obstacles[1].collider = { .size = { 1.0f, 18.0f }, .normal = { -1.0f, 0.0f } };
-
-        setPosition(obstacles[2].gameEntity.renderEntity.transform, { 0.0f, -8.0f });
-        setLocalScale(obstacles[2].gameEntity.renderEntity.transform, { 32.0f, 1.0f });
-        obstacles[2].collider = { .size = { 32.0f, 1.0f }, .normal = { 0.0f, 1.0f } };
-
-        setPosition(obstacles[3].gameEntity.renderEntity.transform, { 0.0f, 8.0f });
-        setLocalScale(obstacles[3].gameEntity.renderEntity.transform, { 32.0f, 1.0f });
-        obstacles[3].collider = { .size = { 32.0f, 1.0f }, .normal = { 0.0f, -1.0f } };
-
-        obstacles[0].gameEntity.renderEntity.material.uvScale   = { 0.0625f, 0.0625f };
-        obstacles[0].gameEntity.renderEntity.material.uvOffset  = { 0.125f, 0.9375f };
-        obstacles[0].gameEntity.renderEntity.material.tileSizeY = 16;
-
-        obstacles[1].gameEntity.renderEntity.material.uvScale   = { 0.0625f, 0.0625f };
-        obstacles[1].gameEntity.renderEntity.material.uvOffset  = { 0.125f, 0.9375f };
-        obstacles[1].gameEntity.renderEntity.material.tileSizeY = 16;
-
-        obstacles[2].gameEntity.renderEntity.material.uvScale   = { 0.0625f, 0.0625f };
-        obstacles[2].gameEntity.renderEntity.material.uvOffset  = { 0.0f, 0.9375f };
-        obstacles[2].gameEntity.renderEntity.material.tileSizeX = 16;
-
-        obstacles[3].gameEntity.renderEntity.material.uvScale   = { 0.0625f, 0.0625f };
-        obstacles[3].gameEntity.renderEntity.material.uvOffset  = { 0.0f, 0.9375f };
-        obstacles[3].gameEntity.renderEntity.material.tileSizeX = 16;
-
-        levels->obstacles       = obstacles;
-        levels->obstacleCount   = obstacleCount;
-
-        const auto movingPlatformCount  = *allocator->requestMemory<uint64_t>(1);
-        auto* movingPlatforms           = allocator->requestMemoryArray<MovingPlatform>(movingPlatformCount);
-
-        setPosition(movingPlatforms[0].obstacle.gameEntity.renderEntity.transform, { -6.0f, 2.0f });
-        setLocalScale(movingPlatforms[0].obstacle.gameEntity.renderEntity.transform, { 4.0f, 1.0f });
-        movingPlatforms[0].obstacle.collider.size   = { 4.0f, 1.0f };
-        movingPlatforms[0].obstacle.collider.normal = { 0.0f, 1.0f };
-        movingPlatforms[0].obstacle.gameEntity.renderEntity.material.uvScale    = { 0.0625f, 0.0625f };
-        movingPlatforms[0].obstacle.gameEntity.renderEntity.material.uvOffset   = { 0.0f, 0.9375f };
-        movingPlatforms[0].obstacle.gameEntity.renderEntity.material.tileSizeX  = 2;
-        movingPlatforms[0].switchTime                                           = 8.0f;
-        movingPlatforms[0].velocity                                             = { -0.0f, -1.5f };
-
-        levels->movingPlatforms     = movingPlatforms;
-        levels->movingPlatformCount = movingPlatformCount;
-
-        auto* animations = ::allocateAnimations(allocator, 3);
-
-        auto* jumpAnimation = animations;
-        ::allocateFrames(
-            allocator,
-            jumpAnimation,
-            { .x = 0, .y = 0, .width = 1024, .height = 1024 },
-            { .x = 0, .y = 64, .width = 512, .height = 64 },
-            64,
-            64);
-
-        auto* fallAnimation = animations + 1;
-        ::allocateFrames(
-            allocator,
-            fallAnimation,
-            { .x = 0, .y = 0, .width = 1024, .height = 1024 },
-            { .x = 832, .y = 0, .width = 192, .height = 64 },
-            64,
-            64);
-
-        auto* walkAnimation = animations + 2;
-        ::allocateFrames(
-            allocator,
-            walkAnimation,
-            { .x = 0, .y = 0, .width = 1024, .height = 1024 },
-            { .x = 320, .y = 0, .width = 320, .height = 64 },
-            64,
-            64);
-
-        return context;
+        return { .input = input };
     }
 
-    bool loadLevel(const ZeroXBridge::GameContext* context, GameAllocator* allocator, size_t index)
+    uint64_t loadLevel(const ZeroXBridge::GameContext* context, GameAllocator* allocator, size_t index)
     {
-        if (!context)
+        const GameMemoryView gameMemoryView = readGameMemory(reinterpret_cast<unsigned char*>(allocator->peek()));
+        const size_t reservedByteSize       = getReservedByteSize(gameMemoryView);
+
+        allocator->free(allocator->getLiveSizeInBytes() - reservedByteSize);
+
+        const auto levels = gameMemoryView.levels;
+        if (index >= levels.size())
         {
-            return false;
+            return 0;
         }
 
-        const GameMemory gameMemory = readGameMemory(allocator);
+        const auto* level = gameMemoryView.levels.data() + index;
 
-        allocator->free(allocator->getLiveSizeInBytes() - getReservedSize(gameMemory));
-        const size_t baseLevelOffset = allocator->getLiveSizeInBytes();
+        // Load live level:
 
-        const Level* level = gameMemory.levels.data() + index;
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = 1, .type = static_cast<MemoryType>(GameMemoryType::LEVEL), .size = sizeof(LevelView) });
+        auto* liveLevel = allocator->requestMemoryArray<LevelView>(1);
 
-        const auto backgroundCount  = *allocator->requestMemory<uint64_t>(level->backgroundCount);
-        auto* backgrounds           = allocator->requestMemoryArray<Background>(backgroundCount);
+        auto resetPhysics = [](const ZeroXBridge::Transform& transform, PhysicsState& state) -> void {
+            state.currentPosition = getPosition(transform);
+            state.lastPosition    = state.currentPosition;
+        };
+
+        const auto levelBackgrounds     = level->backgrounds;
+        const size_t backgroundCount    = levelBackgrounds.size();
+
+        auto* liveBackgrounds = allocator->requestMemoryArray<Background>(backgroundCount);
         for (size_t i = 0; i < backgroundCount; ++i)
         {
-            Background* background      = backgrounds + i;
-            const Background* config    = level->backgrounds + i;
+            Background* liveBackground  = liveBackgrounds + i;
+            *(liveBackground)           = *(levelBackgrounds.data() + i);
 
-            background->entity                              = config->entity;
-            background->entity.physicsState.currentPosition = getPosition(background->entity.renderEntity.transform);
-            background->entity.physicsState.lastPosition    = background->entity.physicsState.currentPosition;
-
-            background->entity.renderEntity.layer   = static_cast<uint64_t>(i);
-            const float multiplier                  = (i % 2) == 0 ? -1.0f : 1.0f;
-            background->scrollSpeed                 = { ( 1.0f / static_cast<float>(i + 1) ) * 0.0625f * multiplier, 0.0f};
+            resetPhysics(liveBackground->entity.renderEntity.transform, liveBackground->entity.physicsState);
         }
 
-        const auto playerCount  = *allocator->requestMemory<uint64_t>(level->playerCount);
-        auto* players           = allocator->requestMemoryArray<Player>(playerCount);
-        for (size_t i = 0; i < playerCount; ++i)
-        {
-            Player* player          = players + i;
-            const Player* config    = level->players + i;
+        const auto levelObstacles   = level->obstacles;
+        const size_t obstacleCount  = levelObstacles.size();
 
-            player->gameEntity                              = config->gameEntity;
-            player->collider                                = config->collider;
-            player->gameEntity.physicsState.currentPosition = getPosition(player->gameEntity.renderEntity.transform);
-            player->gameEntity.physicsState.lastPosition    = player->gameEntity.physicsState.currentPosition;
-        }
-
-        const auto skullCount   = *allocator->requestMemory<uint64_t>(level->skullCount);
-        auto* skulls            = allocator->requestMemoryArray<Skull>(skullCount);
-        for (size_t i = 0; i < skullCount; ++i)
-        {
-            Skull* skull        = skulls + i;
-            const Skull* config = level->skulls + i;
-
-            skull->gameEntity                               = config->gameEntity;
-            skull->collider                                 = config->collider;
-            skull->gameEntity.physicsState.currentPosition  = getPosition(skull->gameEntity.renderEntity.transform);
-            skull->gameEntity.physicsState.lastPosition     = skull->gameEntity.physicsState.currentPosition;
-        }
-
-        const auto mounsCount   = *allocator->requestMemory<uint64_t>(level->mounsCount);
-        auto* mounsList         = allocator->requestMemoryArray<Mouns>(mounsCount);
-        for (size_t i = 0; i < mounsCount; ++i)
-        {
-            Mouns* mouns        = mounsList + i;
-            const Mouns* config = level->mounsList + i;
-
-            mouns->gameEntity                               = config->gameEntity;
-            mouns->collider                                 = config->collider;
-            mouns->gameEntity.physicsState.currentPosition  = getPosition(mouns->gameEntity.renderEntity.transform);
-            mouns->gameEntity.physicsState.lastPosition     = mouns->gameEntity.physicsState.currentPosition;
-        }
-
-        const auto obstacleCount    = *allocator->requestMemory<uint64_t>(level->obstacleCount);
-        auto* obstacles             = allocator->requestMemoryArray<Obstacle>(obstacleCount);
+        auto* liveObstacles = allocator->requestMemoryArray<Obstacle>(obstacleCount);
         for (size_t i = 0; i < obstacleCount; ++i)
         {
-            Obstacle* obstacle      = obstacles + i;
-            const Obstacle* config  = level->obstacles + i;
+            Obstacle* liveObstacle  = liveObstacles + i;
+            *(liveObstacle)         = *(levelObstacles.data() + i);
 
-            obstacle->gameEntity                                = config->gameEntity;
-            obstacle->collider                                  = config->collider;
-            obstacle->gameEntity.physicsState.currentPosition   = getPosition(obstacle->gameEntity.renderEntity.transform);
-            obstacle->gameEntity.physicsState.lastPosition      = obstacle->gameEntity.physicsState.currentPosition;
+            resetPhysics(liveObstacle->gameEntity.renderEntity.transform, liveObstacle->gameEntity.physicsState);
         }
 
-        const auto movingPlatformCount  = *allocator->requestMemory<uint64_t>(1);
-        auto* movingPlatforms           = allocator->requestMemoryArray<MovingPlatform>(movingPlatformCount);
+        const auto levelMovingPlatforms     = level->movingPlatforms;
+        const size_t movingPlatformCount    = levelMovingPlatforms.size();
+
+        auto* liveMovingPlatforms = allocator->requestMemoryArray<MovingPlatform>(movingPlatformCount);
         for (size_t i = 0; i < movingPlatformCount; ++i)
         {
-            MovingPlatform* movingPlatform  = movingPlatforms + i;
-            const MovingPlatform* config    = level->movingPlatforms + i;
+            MovingPlatform* liveMovingPlatform  = liveMovingPlatforms + i;
+            *(liveMovingPlatform)               = *(levelMovingPlatforms.data() + i);
 
-            movingPlatform->obstacle.gameEntity                                 = config->obstacle.gameEntity;
-            movingPlatform->obstacle.collider                                   = config->obstacle.collider;
-            movingPlatform->obstacle.gameEntity.physicsState.currentPosition    = getPosition(movingPlatform->obstacle.gameEntity.renderEntity.transform);
-            movingPlatform->obstacle.gameEntity.physicsState.lastPosition       = movingPlatform->obstacle.gameEntity.physicsState.currentPosition;
-            movingPlatform->switchTime                                          = config->switchTime;
-            movingPlatform->velocity                                            = config->velocity;
+            resetPhysics(liveMovingPlatform->obstacle.gameEntity.renderEntity.transform, liveMovingPlatform->obstacle.gameEntity.physicsState);
         }
 
-        const auto colliderCount    = *allocator->requestMemory<uint64_t>(playerCount + skullCount + mounsCount + obstacleCount + movingPlatformCount);
-        auto* colliders             = allocator->requestMemoryArray<Collider2DEntity>(colliderCount);
+        const auto levelSkulls  = level->skulls;
+        const size_t skullCount = levelSkulls.size();
 
-        for (size_t i = 0; i < playerCount; ++i)
-        {
-            colliders->collider2D   = &(players + i)->collider;
-            colliders->target       = &(players + i)->gameEntity.renderEntity.transform;
-
-            setLocalScale(colliders->gameEntity.renderEntity.transform, (players + i)->collider.size);
-            colliders->gameEntity.renderEntity.material.color = { 0.0f, 1.0f, 0.0f, 1.0f };
-
-            ++colliders;
-        }
-
+        auto* liveSkulls = allocator->requestMemoryArray<Skull>(skullCount);
         for (size_t i = 0; i < skullCount; ++i)
         {
-            colliders->collider2D   = &(skulls + i)->collider;
-            colliders->target       = &(skulls + i)->gameEntity.renderEntity.transform;
+            Skull* liveSkull    = liveSkulls + i;
+            *(liveSkull)        = *(levelSkulls.data() + i);
 
-            setLocalScale(colliders->gameEntity.renderEntity.transform, (skulls + i)->collider.size);
-            colliders->gameEntity.renderEntity.material.color = { 0.0f, 1.0f, 0.0f, 1.0f };
-
-            ++colliders;
+            resetPhysics(liveSkull->gameEntity.renderEntity.transform, liveSkull->gameEntity.physicsState);
         }
 
+        const auto levelMouns   = level->mounsList;
+        const size_t mounsCount = levelMouns.size();
+
+        auto* liveMouns = allocator->requestMemoryArray<Mouns>(mounsCount);
         for (size_t i = 0; i < mounsCount; ++i)
         {
-            colliders->collider2D   = &(mounsList + i)->collider;
-            colliders->target       = &(mounsList + i)->gameEntity.renderEntity.transform;
+            Mouns* mouns    = liveMouns + i;
+            *(mouns)        = *(levelMouns.data() + i);
 
-            setLocalScale(colliders->gameEntity.renderEntity.transform, (mounsList + i)->collider.size);
-            colliders->gameEntity.renderEntity.material.color = { 0.0f, 1.0f, 0.0f, 1.0f };
-
-            ++colliders;
+            resetPhysics(mouns->gameEntity.renderEntity.transform, mouns->gameEntity.physicsState);
         }
+
+        const auto levelPlayers     = level->players;
+        const size_t playerCount    = levelPlayers.size();
+
+        auto* livePlayers = allocator->requestMemoryArray<Player>(playerCount);
+
+        liveLevel->backgrounds      = { liveBackgrounds, backgroundCount };
+        liveLevel->obstacles        = { liveObstacles, obstacleCount };
+        liveLevel->movingPlatforms  = { liveMovingPlatforms, movingPlatformCount };
+        liveLevel->skulls           = { liveSkulls, skullCount };
+        liveLevel->mounsList        = { liveMouns, mounsCount };
+        liveLevel->players          = { livePlayers, playerCount };
+
+        const size_t colliderCount = obstacleCount + movingPlatformCount + skullCount + mounsCount + playerCount;
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(colliderCount), .type = static_cast<MemoryType>(GameMemoryType::COLLIDER_ENTITY), .size = sizeof(Collider2DEntity) });
+        auto* colliderEntities = allocator->requestMemoryArray<Collider2DEntity>(colliderCount);
+
+        // Load collider entities:
 
         for (size_t i = 0; i < obstacleCount; ++i)
         {
-            colliders->collider2D   = &(obstacles + i)->collider;
-            colliders->target       = &(obstacles + i)->gameEntity.renderEntity.transform;
+            Obstacle* obstacle = liveObstacles + i;
 
-            setLocalScale(colliders->gameEntity.renderEntity.transform, (obstacles + i)->collider.size);
-            colliders->gameEntity.renderEntity.material.color = { 0.0f, 1.0f, 0.0f, 1.0f };
+            colliderEntities->collider2D                                = &obstacle->collider;
+            colliderEntities->target                                    = &obstacle->gameEntity.renderEntity.transform;
+            colliderEntities->gameEntity.renderEntity.material.color    = { 0.0f, 1.0f, 0.0f, 1.0f };
 
-            ++colliders;
+            ++colliderEntities;
         }
 
         for (size_t i = 0; i < movingPlatformCount; ++i)
         {
-            colliders->collider2D   = &(movingPlatforms + i)->obstacle.collider;
-            colliders->target       = &(movingPlatforms + i)->obstacle.gameEntity.renderEntity.transform;
+            MovingPlatform* movingPlatform = liveMovingPlatforms + i;
 
-            setLocalScale(colliders->gameEntity.renderEntity.transform, (movingPlatforms + i)->obstacle.collider.size);
-            colliders->gameEntity.renderEntity.material.color = { 0.0f, 1.0f, 0.0f, 1.0f };
+            colliderEntities->collider2D                                = &movingPlatform->obstacle.collider;
+            colliderEntities->target                                    = &movingPlatform->obstacle.gameEntity.renderEntity.transform;
+            colliderEntities->gameEntity.renderEntity.material.color    = { 0.0f, 1.0f, 0.0f, 1.0f };
 
-            ++colliders;
+            ++colliderEntities;
         }
 
-        // Allocate entity sections
+        for (size_t i = 0; i < skullCount; ++i)
+        {
+            Skull* skull = liveSkulls + i;
 
-        auto* entitySectionCount = allocator->requestMemory<uint64_t>(0);
+            colliderEntities->collider2D                                = &skull->collider;
+            colliderEntities->target                                    = &skull->gameEntity.renderEntity.transform;
+            colliderEntities->gameEntity.renderEntity.material.color    = { 0.0f, 1.0f, 0.0f, 1.0f };
 
-        auto* backgroundEntitySection = allocator->requestMemory<EntitySection>(
-            EntitySection{
-                .type   = EntitySectionType::BACKGROUND,
-                .flags  = EntitySectionFlags::ALLOCATE_BATCH
-            }
-        );
+            ++colliderEntities;
+        }
 
-        ++(*entitySectionCount);
+        for (size_t i = 0; i < mounsCount; ++i)
+        {
+            Mouns* mouns = liveMouns + i;
 
-        const size_t spriteCount    = playerCount + skullCount + mounsCount;
-        auto* spriteEntitySection   = allocator->requestMemory<EntitySection>(EntitySection{
-            .type   = EntitySectionType::SPRITE,
-            .flags  = EntitySectionFlags::ALLOCATE_BATCH });
+            colliderEntities->collider2D                                = &mouns->collider;
+            colliderEntities->target                                    = &mouns->gameEntity.renderEntity.transform;
+            colliderEntities->gameEntity.renderEntity.material.color    = { 0.0f, 1.0f, 0.0f, 1.0f };
 
-        ++(*entitySectionCount);
+            ++colliderEntities;
+        }
 
-        const size_t tiledSpriteCount   = obstacleCount + movingPlatformCount;
-        auto* tiledSpriteEntitySection  = allocator->requestMemory<EntitySection>(
-            EntitySection{
-                .type   = EntitySectionType::TILED_SPRITE,
-                .flags  = EntitySectionFlags::ALLOCATE_BATCH
-            }
-        );
+        for (size_t i = 0; i < playerCount; ++i)
+        {
+            Player* player = livePlayers + i;
 
-        ++(*entitySectionCount);
+            colliderEntities->collider2D                                = &player->collider;
+            colliderEntities->target                                    = &player->gameEntity.renderEntity.transform;
+            colliderEntities->gameEntity.renderEntity.material.color    = { 0.0f, 1.0f, 0.0f, 1.0f };
 
-        auto* colliderEntitySection = allocator->requestMemory<EntitySection>(EntitySection{
-            .type   = EntitySectionType::COLLIDER,
-            .flags  = EntitySectionFlags::ALLOCATE_BATCH });
+            ++colliderEntities;
+        }
 
-        ++(*entitySectionCount);
+        // Load entity sections:
 
-        auto* backgroundReadDescriptors     = allocator->requestMemoryArray<EntityReadDescriptor>(backgroundCount);
-        auto* spriteReadDescriptors         = allocator->requestMemoryArray<EntityReadDescriptor>(spriteCount);
-        auto* tiledSpriteReadDescriptors    = allocator->requestMemoryArray<EntityReadDescriptor>(tiledSpriteCount);
-        auto* colliderReadDescriptors       = allocator->requestMemoryArray<EntityReadDescriptor>(colliderCount);
+        const size_t entitySectionCount{ 4 };
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(entitySectionCount), .type = MemoryType::ENTITY_SECTION, .size = sizeof(ZeroXBridge::EntitySection) });
+        auto* entitySections = allocator->requestMemoryArray<ZeroXBridge::EntitySection>(entitySectionCount);
 
-        // Set entity section offsets
+        size_t sectionOffset = reservedByteSize + sizeof(MemoryHeader) + sizeof(LevelView);
 
-        MemoryCursor<16> entityCursor(baseLevelOffset);
-
-        entityCursor.step<uint64_t>();
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(backgroundCount), .type = MemoryType::ENTITY_READ_DESCRIPTOR, .size = sizeof(ZeroXBridge::EntityReadDescriptor) });
+        auto* backgroundDescriptors = allocator->requestMemoryArray<ZeroXBridge::EntityReadDescriptor>(backgroundCount);
         for (size_t i = 0; i < backgroundCount; ++i)
         {
-            *(backgroundReadDescriptors + i) = { .start = entityCursor.getOffset() };
+            (backgroundDescriptors + i)->start = sectionOffset;
 
-            entityCursor.step<Background>();
+            sectionOffset += sizeof(Background);
         }
 
-        backgroundEntitySection->readDescriptors = backgroundReadDescriptors;
-        backgroundEntitySection->descriptorCount = backgroundCount;
+        entitySections[0] = {
+            .type               = EntitySectionType::BACKGROUND,
+            .flags              = EntitySectionFlags::ALLOCATE_BATCH,
+            .readDescriptors    = backgroundDescriptors,
+            .descriptorCount    = backgroundCount
+        };
 
-        entityCursor.step<uint64_t>();
-        for (size_t i = 0; i < playerCount; ++i)
-        {
-            *(spriteReadDescriptors + i) = { .start = entityCursor.getOffset() };
+        const size_t tileSpriteCount = obstacleCount + movingPlatformCount;
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(tileSpriteCount), .type = MemoryType::ENTITY_READ_DESCRIPTOR, .size = sizeof(ZeroXBridge::EntityReadDescriptor) });
+        auto* tiledSpriteDescriptors = allocator->requestMemoryArray<ZeroXBridge::EntityReadDescriptor>(tileSpriteCount);
 
-            entityCursor.step<Player>();
-        }
-
-        entityCursor.step<uint64_t>();
-        for (size_t i = 0; i < skullCount; ++i)
-        {
-            *(spriteReadDescriptors + playerCount + i) = { .start = entityCursor.getOffset() };
-
-            entityCursor.step<Skull>();
-        }
-
-        entityCursor.step<uint64_t>();
-        for (size_t i = 0; i < mounsCount; ++i)
-        {
-            *(spriteReadDescriptors + playerCount + skullCount + i) = { .start = entityCursor.getOffset() };
-
-            entityCursor.step<Mouns>();
-        }
-
-        spriteEntitySection->readDescriptors = spriteReadDescriptors;
-        spriteEntitySection->descriptorCount = spriteCount;
-
-        entityCursor.step<uint64_t>();
         for (size_t i = 0; i < obstacleCount; ++i)
         {
-            *(tiledSpriteReadDescriptors + i) = { .start = entityCursor.getOffset() };
+            (tiledSpriteDescriptors + i)->start = sectionOffset;
 
-            entityCursor.step<Obstacle>();
+            sectionOffset += sizeof(Obstacle);
         }
 
-        entityCursor.step<uint64_t>();
         for (size_t i = 0; i < movingPlatformCount; ++i)
         {
-            *(tiledSpriteReadDescriptors + obstacleCount + i) = { .start = entityCursor.getOffset() };
+            (tiledSpriteDescriptors + obstacleCount + i)->start = sectionOffset;
 
-            entityCursor.step<MovingPlatform>();
+            sectionOffset += sizeof(MovingPlatform);
         }
 
-        tiledSpriteEntitySection->readDescriptors = tiledSpriteReadDescriptors;
-        tiledSpriteEntitySection->descriptorCount = tiledSpriteCount;
+        entitySections[1] = {
+            .type               = EntitySectionType::TILED_SPRITE,
+            .flags              = EntitySectionFlags::ALLOCATE_BATCH,
+            .readDescriptors    = tiledSpriteDescriptors,
+            .descriptorCount    = tileSpriteCount
+        };
 
-        entityCursor.step<uint64_t>();
+        const size_t spriteCount = skullCount + mounsCount + playerCount;
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(spriteCount), .type = MemoryType::ENTITY_READ_DESCRIPTOR, .size = sizeof(ZeroXBridge::EntityReadDescriptor) });
+        auto* spriteDescriptors = allocator->requestMemoryArray<ZeroXBridge::EntityReadDescriptor>(spriteCount);
+
+        for (size_t i = 0; i < skullCount; ++i)
+        {
+            (spriteDescriptors + i)->start = sectionOffset;
+
+            sectionOffset += sizeof(Skull);
+        }
+
+        for (size_t i = 0; i < mounsCount; ++i)
+        {
+            (spriteDescriptors + skullCount + i)->start = sectionOffset;
+
+            sectionOffset += sizeof(Mouns);
+        }
+
+        for (size_t i = 0; i < playerCount; ++i)
+        {
+            (spriteDescriptors + mounsCount + skullCount + i)->start = sectionOffset;
+
+            sectionOffset += sizeof(Player);
+        }
+
+        entitySections[2] = {
+            .type               = EntitySectionType::SPRITE,
+            .flags              = EntitySectionFlags::ALLOCATE_BATCH,
+            .readDescriptors    = spriteDescriptors,
+            .descriptorCount    = spriteCount
+        };
+
+        sectionOffset += sizeof(MemoryHeader);
+
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(colliderCount), .type = MemoryType::ENTITY_READ_DESCRIPTOR, .size = sizeof(ZeroXBridge::EntityReadDescriptor) });
+        auto* colliderDescriptors = allocator->requestMemoryArray<ZeroXBridge::EntityReadDescriptor>(colliderCount);
         for (size_t i = 0; i < colliderCount; ++i)
         {
-            *(colliderReadDescriptors + i) = { .start = entityCursor.getOffset() };
+            (colliderDescriptors + i)->start = sectionOffset;
 
-            entityCursor.step<Collider2DEntity>();
+            sectionOffset += sizeof(Collider2DEntity);
         }
 
-        colliderEntitySection->readDescriptors = colliderReadDescriptors;
-        colliderEntitySection->descriptorCount = colliderCount;
+        entitySections[3] = {
+            .type               = EntitySectionType::COLLIDER,
+            .flags              = EntitySectionFlags::ALLOCATE_BATCH,
+            .readDescriptors    = colliderDescriptors,
+            .descriptorCount    = colliderCount
+        };
 
-        return true;
+        allocator->requestMemory<MemoryHeader>();
+
+        return sectionOffset;
     }
 
     void updateGame(GameAllocator* allocator, double deltaTime)
     {
-        double physicsAccumulator{ 0.0 };
+        constexpr double fixedDeltaTime{ 1.0 / 90 };
+
+        auto* allocatorStart = reinterpret_cast<unsigned char*>(allocator->peek());
+
+        const GameMemoryView gameMemory = readGameMemory(allocatorStart);
+        double physicsAccumulator{ 0.0f };
 
         step(
-            readGameMemory(allocator),
+            readLiveMemory(allocatorStart + getReservedByteSize(gameMemory)),
+            gameMemory.input.data(),
+            gameMemory.animations.data(),
             deltaTime,
-            1.0 / 90,
+            fixedDeltaTime,
             &physicsAccumulator);
-    }
-
-    RenderDescriptor initializeRenderDescriptor(const GameAllocator* allocator)
-    {
-        GameMemory gameMemory = readGameMemory(allocator);
-        
-        const size_t entitySectionCount = *( gameMemory.entitySectionCount.data() );
-
-        if (entitySectionCount == 0)
-        {
-            return { };
-        }
-
-        return {
-            .entitySections     = reinterpret_cast<EntitySection*>(gameMemory.entitySectionSpan.data()),
-            .entitySectionCount = entitySectionCount
-        };
     }
 }

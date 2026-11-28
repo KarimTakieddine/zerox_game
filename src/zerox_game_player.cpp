@@ -7,7 +7,7 @@
 
 namespace ZeroXGame
 {
-	void updatePlayer(Player* player, double deltaTime, const ZeroXBridge::Input* input, Animation* animations)
+	void updatePlayer(Player* player, double deltaTime, const ZeroXBridge::Input* input, const Animation* animations)
 	{
 		if ((player->currentMovementState & MovementState::JUMPING) == MovementState::JUMPING)
 		{
@@ -33,6 +33,17 @@ namespace ZeroXGame
 
 			player->animationPlayer.timeBetweenFrames = 0.0625;
 			playAnimation(player->gameEntity.renderEntity.material, player->animationPlayer, animations + 2, false);
+		}
+		else if ((player->currentMovementState & MovementState::NEUTRAL) == MovementState::NEUTRAL)
+		{
+			if ((player->previousMovementState & MovementState::NEUTRAL) != MovementState::NEUTRAL)
+			{
+				playAnimation(player->gameEntity.renderEntity.material, player->animationPlayer, animations + 3, true);
+			}
+			else
+			{
+				playAnimation(player->gameEntity.renderEntity.material, player->animationPlayer, animations + 4, false);
+			}
 		}
 
 		if ((player->currentMovementState & MovementState::FALLING) == MovementState::FALLING)
