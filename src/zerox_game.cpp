@@ -6,7 +6,6 @@
 #include "zerox_game_logic.h"
 #include "zerox_game_transform.h"
 
-#include "zerox_game_memory_header.h"
 #include "zerox_game_memory_reader.hpp"
 
 namespace
@@ -73,6 +72,8 @@ namespace ZeroXGame
     using ZeroXBridge::EntitySectionFlags;
     using ZeroXBridge::EntityReadDescriptor;
     using ZeroXBridge::RenderDescriptor;
+    using ZeroXBridge::MemoryHeader;
+    using ZeroXBridge::MemoryType;
 
     void setEngineFunctions(const ZeroXBridge::EngineFunctions* engineFunctions)
     {
@@ -132,14 +133,14 @@ namespace ZeroXGame
         };
         engineFunctions->allocateAudio(engineFunctions->handle, "../../../audio/character_jump.mp3", &characterJumpSound);
 
-        allocator->requestMemory<GameMemoryHeader>(GameMemoryHeader{ .type = MemoryType::INPUT, .count = 1 });
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = 1, .type = MemoryType::INPUT, .size = sizeof(ZeroXBridge::Input) });
         auto* input = allocator->requestMemoryArray<ZeroXBridge::Input>(1);
 
-        allocator->requestMemory<GameMemoryHeader>(GameMemoryHeader{ .type = MemoryType::LEVEL, .count = 1 });
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = 1, .type = static_cast<MemoryType>(GameMemoryType::LEVEL), .size = sizeof(LevelView) });
         auto* levels = allocator->requestMemoryArray<LevelView>(1);
 
         const size_t animationCount{ 3 };
-        allocator->requestMemory<GameMemoryHeader>(GameMemoryHeader{ .type = MemoryType::ANIMATION, .count = static_cast<uint64_t>(animationCount) });
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(animationCount), .type = static_cast<MemoryType>(GameMemoryType::ANIMATION), .size = sizeof(Animation)});
         auto* animations = allocator->requestMemoryArray<Animation>(animationCount);
 
         // Build level(s):
@@ -273,7 +274,7 @@ namespace ZeroXGame
 
         // Load live level:
 
-        allocator->requestMemory<GameMemoryHeader>(GameMemoryHeader{ .type = MemoryType::LEVEL, .count = 1 });
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = 1, .type = static_cast<MemoryType>(GameMemoryType::LEVEL), .size = sizeof(LevelView) });
         auto* liveLevel = allocator->requestMemoryArray<LevelView>(1);
 
         auto resetPhysics = [](const ZeroXBridge::Transform& transform, PhysicsState& state) -> void {
@@ -354,7 +355,7 @@ namespace ZeroXGame
         liveLevel->players          = { livePlayers, playerCount };
 
         const size_t colliderCount = obstacleCount + movingPlatformCount + skullCount + mounsCount + playerCount;
-        allocator->requestMemory<GameMemoryHeader>(GameMemoryHeader{ .type = MemoryType::COLLIDER_ENTITY, .count = static_cast<uint64_t>(colliderCount) });
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(colliderCount), .type = static_cast<MemoryType>(GameMemoryType::COLLIDER_ENTITY), .size = sizeof(Collider2DEntity) });
         auto* colliderEntities = allocator->requestMemoryArray<Collider2DEntity>(colliderCount);
 
         // Load collider entities:
@@ -417,10 +418,10 @@ namespace ZeroXGame
         // Load entity sections:
 
         const size_t entitySectionCount{ 4 };
-        allocator->requestMemory<GameMemoryHeader>(GameMemoryHeader{ .type = MemoryType::ENTITY_SECTION, .count = static_cast<uint64_t>(entitySectionCount) });
+        allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(entitySectionCount), .type = MemoryType::ENTITY_SECTION, .size = sizeof(ZeroXBridge::EntitySection) });
         auto* entitySections = allocator->requestMemoryArray<ZeroXBridge::EntitySection>(entitySectionCount);
 
-        size_t sectionOffset = reservedByteSize + sizeof(GameMemoryHeader) + sizeof(LevelView);
+        size_t sectionOffset = reservedByteSize + sizeof(MemoryHeader) + sizeof(LevelView);
 
         auto* backgroundDescriptors = allocator->requestMemoryArray<ZeroXBridge::EntityReadDescriptor>(backgroundCount);
         for (size_t i = 0; i < backgroundCount; ++i)
@@ -492,7 +493,7 @@ namespace ZeroXGame
             .descriptorCount    = spriteCount
         };
 
-        sectionOffset += sizeof(GameMemoryHeader);
+        sectionOffset += sizeof(MemoryHeader);
 
         auto* colliderDescriptors = allocator->requestMemoryArray<ZeroXBridge::EntityReadDescriptor>(colliderCount);
         for (size_t i = 0; i < colliderCount; ++i)

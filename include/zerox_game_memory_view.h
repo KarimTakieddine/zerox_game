@@ -3,11 +3,11 @@
 #include <span>
 
 #include <zerox_input.h>
+#include <zerox_memory_header.hpp>
 
 #include "zerox_enemy_types.h"
 #include "zerox_game_animation.h"
 #include "zerox_game_background.h"
-#include "zerox_game_memory_header.h"
 #include "zerox_game_player.h"
 #include "zerox_obstacle_types.h"
 
@@ -61,7 +61,7 @@ namespace ZeroXGame
 
 	inline constexpr size_t getReservedByteSize(const GameMemoryView& view)
 	{
-		constexpr size_t memoryHeaderSize = sizeof(GameMemoryHeader);
+		constexpr size_t memoryHeaderSize = sizeof(ZeroXBridge::MemoryHeader);
 
 		size_t result{ 0 };
 

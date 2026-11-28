@@ -1,16 +1,15 @@
 #include <zerox_input.h>
 #include <zerox_render_descriptor.h>
 
-#include "zerox_game_memory_header.h"
 #include "zerox_game_memory_reader.hpp"
 
 namespace
 {
-	using ZeroXGame::GameMemoryHeader;
+	using ZeroXBridge::MemoryHeader;
 
-	constexpr std::span<const GameMemoryHeader, 1> readMemoryHeader(const unsigned char* start)
+	constexpr std::span<const MemoryHeader, 1> readMemoryHeader(const unsigned char* start)
 	{
-		return std::span<const GameMemoryHeader, 1>{ reinterpret_cast<const GameMemoryHeader*>(start), 1 };
+		return std::span<const MemoryHeader, 1>{ reinterpret_cast<const MemoryHeader*>(start), 1 };
 	}
 
 	template<typename T>
@@ -20,12 +19,12 @@ namespace
 
 		const auto* memoryHeader = ::readMemoryHeader(start + nextOffset).data();
 
-		nextOffset += sizeof(GameMemoryHeader);
+		nextOffset += sizeof(MemoryHeader);
 
-		const uint64_t count = memoryHeader->count;
+		const uint64_t count = static_cast<uint64_t>(memoryHeader->count);
 
 		auto result = ZeroXGame::readContiguousArray<T>(start + nextOffset, count);
-		nextOffset += ( count * sizeof(T) );
+		nextOffset += ( count * memoryHeader->size );
 
 		*offset = nextOffset;
 
