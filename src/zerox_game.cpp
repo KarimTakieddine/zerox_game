@@ -139,7 +139,7 @@ namespace ZeroXGame
         allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = 1, .type = static_cast<MemoryType>(GameMemoryType::LEVEL), .size = sizeof(LevelView) });
         auto* levels = allocator->requestMemoryArray<LevelView>(1);
 
-        const size_t animationCount{ 3 };
+        const size_t animationCount{ 5 };
         allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(animationCount), .type = static_cast<MemoryType>(GameMemoryType::ANIMATION), .size = sizeof(Animation)});
         auto* animations = allocator->requestMemoryArray<Animation>(animationCount);
 
@@ -253,6 +253,8 @@ namespace ZeroXGame
         ::allocateFrames(allocator, animations, { .x = 0, .y = 0, .width = 1024, .height = 1024 }, { .x = 0, .y = 64, .width = 512, .height = 64 }, 64, 64);
         ::allocateFrames(allocator, animations + 1, { .x = 0, .y = 0, .width = 1024, .height = 1024 }, { .x = 832, .y = 0, .width = 192, .height = 64 }, 64, 64);
         ::allocateFrames(allocator, animations + 2, { .x = 0, .y = 0, .width = 1024, .height = 1024 }, { .x = 320, .y = 0, .width = 320, .height = 64 }, 64, 64);
+        ::allocateFrames(allocator, animations + 3, { .x = 0, .y = 0, .width = 1024, .height = 1024 }, { .x = 640, .y = 0, .width = 196, .height = 64 }, 64, 64);
+        ::allocateFrames(allocator, animations + 4, { .x = 0, .y = 0, .width = 1024, .height = 1024 }, { .x = 0, .y = 0, .width = 320, .height = 64 }, 64, 64);
 
         return { .input = input };
     }
