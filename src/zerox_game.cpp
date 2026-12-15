@@ -502,12 +502,146 @@ namespace ZeroXGame
         const GameMemoryView gameMemory = readGameMemory(allocatorStart);
         double physicsAccumulator{ 0.0f };
 
+        const LiveMemoryView liveMemory = readLiveMemory(allocatorStart + getReservedByteSize(gameMemory));
+
         step(
-            readLiveMemory(allocatorStart + getReservedByteSize(gameMemory)),
+            liveMemory,
             gameMemory.input.data(),
             gameMemory.animations.data(),
             deltaTime,
             fixedDeltaTime,
             &physicsAccumulator);
+
+        if (!isValid(globalEngineFunctions))
+        {
+            return;
+        }
+
+        CommandBuffer commandBuffer;
+        std::vector<Command>& commands = commandBuffer.commands;
+
+        const auto* levelView = liveMemory.level.data();
+
+        if (!levelView)
+        {
+            return;
+        }
+
+        const auto& backgrounds = levelView->backgrounds;
+        for (usize i = 0; i < backgrounds.size(); ++i)
+        {
+            Command command{ .type = CommandType::UPDATE_RENDER_ENTITY_2D };
+
+            std::vector<std::byte>& commandData = command.paramData;
+            commandData.resize(2 * sizeof(usize) + sizeof(RenderEntity2D));
+
+            const usize batchIndex{ 0 };
+            std::memcpy(commandData.data(), &batchIndex, sizeof(usize));
+            std::memcpy(commandData.data() + sizeof(usize), &i, sizeof(usize));
+            std::memcpy(commandData.data() + 2 * sizeof(usize), &(backgrounds.data() + i)->entity.renderEntity, sizeof(RenderEntity2D));
+
+            commands.push_back(command);
+        }
+
+        const auto& obstacles = levelView->obstacles;
+        for (usize i = 0; i < obstacles.size(); ++i)
+        {
+            Command command{ .type = CommandType::UPDATE_RENDER_ENTITY_2D };
+
+            std::vector<std::byte>& commandData = command.paramData;
+            commandData.resize(2 * sizeof(usize) + sizeof(RenderEntity2D));
+
+            const usize batchIndex{ 1 };
+            std::memcpy(commandData.data(), &batchIndex, sizeof(usize));
+            std::memcpy(commandData.data() + sizeof(usize), &i, sizeof(usize));
+            std::memcpy(commandData.data() + 2 * sizeof(usize), &(obstacles.data() + i)->gameEntity.renderEntity, sizeof(RenderEntity2D));
+
+            commands.push_back(command);
+        }
+
+        const auto& movingPlatforms = levelView->movingPlatforms;
+        for (usize i = 0; i < movingPlatforms.size(); ++i)
+        {
+            Command command{ .type = CommandType::UPDATE_RENDER_ENTITY_2D };
+
+            std::vector<std::byte>& commandData = command.paramData;
+            commandData.resize(2 * sizeof(usize) + sizeof(RenderEntity2D));
+
+            const usize batchIndex  { 1 };
+            const usize entityIndex { obstacles.size() + i };
+            std::memcpy(commandData.data(), &batchIndex, sizeof(usize));
+            std::memcpy(commandData.data() + sizeof(usize), &entityIndex, sizeof(usize));
+            std::memcpy(commandData.data() + 2 * sizeof(usize), &(movingPlatforms.data() + i)->obstacle.gameEntity.renderEntity, sizeof(RenderEntity2D));
+
+            commands.push_back(command);
+        }
+
+        const auto& skulls = levelView->skulls;
+        for (usize i = 0; i < skulls.size(); ++i)
+        {
+            Command command{ .type = CommandType::UPDATE_RENDER_ENTITY_2D };
+
+            std::vector<std::byte>& commandData = command.paramData;
+            commandData.resize(2 * sizeof(usize) + sizeof(RenderEntity2D));
+
+            const usize batchIndex{ 2 };
+            std::memcpy(commandData.data(), &batchIndex, sizeof(usize));
+            std::memcpy(commandData.data() + sizeof(usize), &i, sizeof(usize));
+            std::memcpy(commandData.data() + 2 * sizeof(usize), &(skulls.data() + i)->gameEntity.renderEntity, sizeof(RenderEntity2D));
+
+            commands.push_back(command);
+        }
+
+        const auto& mouns = levelView->mounsList;
+        for (usize i = 0; i < mouns.size(); ++i)
+        {
+            Command command{ .type = CommandType::UPDATE_RENDER_ENTITY_2D };
+
+            std::vector<std::byte>& commandData = command.paramData;
+            commandData.resize(2 * sizeof(usize) + sizeof(RenderEntity2D));
+
+            const usize batchIndex  { 2 };
+            const usize entityIndex { skulls.size() + i };
+            std::memcpy(commandData.data(), &batchIndex, sizeof(usize));
+            std::memcpy(commandData.data() + sizeof(usize), &entityIndex, sizeof(usize));
+            std::memcpy(commandData.data() + 2 * sizeof(usize), &(mouns.data() + i)->gameEntity.renderEntity, sizeof(RenderEntity2D));
+
+            commands.push_back(command);
+        }
+
+        const auto& players = levelView->players;
+        for (usize i = 0; i < players.size(); ++i)
+        {
+            Command command{ .type = CommandType::UPDATE_RENDER_ENTITY_2D };
+
+            std::vector<std::byte>& commandData = command.paramData;
+            commandData.resize(2 * sizeof(usize) + sizeof(RenderEntity2D));
+
+            const usize batchIndex  { 2 };
+            const usize entityIndex { skulls.size() + mouns.size() + i };
+            std::memcpy(commandData.data(), &batchIndex, sizeof(usize));
+            std::memcpy(commandData.data() + sizeof(usize), &entityIndex, sizeof(usize));
+            std::memcpy(commandData.data() + 2 * sizeof(usize), &(players.data() + i)->gameEntity.renderEntity, sizeof(RenderEntity2D));
+
+            commands.push_back(command);
+        }
+
+        const auto& colliderEntities = liveMemory.colliderEntities;
+        for (usize i = 0; i < colliderEntities.size(); ++i)
+        {
+            Command command{ .type = CommandType::UPDATE_RENDER_ENTITY_2D };
+
+            std::vector<std::byte>& commandData = command.paramData;
+            commandData.resize(2 * sizeof(usize) + sizeof(RenderEntity2D));
+
+            const usize batchIndex{ 3 };
+            std::memcpy(commandData.data(), &batchIndex, sizeof(usize));
+            std::memcpy(commandData.data() + sizeof(usize), &i, sizeof(usize));
+            std::memcpy(commandData.data() + 2 * sizeof(usize), &(colliderEntities.data() + i)->gameEntity.renderEntity, sizeof(RenderEntity2D));
+
+            commands.push_back(command);
+        }
+
+        globalEngineFunctions->submitRenderCommands(globalEngineFunctions->handle, commands.data(), commands.size());
     }
 }
