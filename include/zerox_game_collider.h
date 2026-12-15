@@ -17,7 +17,7 @@ namespace ZeroXGame
 	struct alignas(16) Collider2DEntity
 	{
 		GameEntity gameEntity;
-		Collider2D* collider2D			{ nullptr };
-		ZeroXBridge::Transform* target	{ nullptr };
+		Collider2D* collider2D				{ nullptr };
+		ZeroXBridge::Transform2D* target	{ nullptr };
 	};
 }

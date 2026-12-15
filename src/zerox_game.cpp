@@ -176,9 +176,9 @@ namespace ZeroXGame
 
         // Build level(s):
 
-        auto configureTransform = [](ZeroXBridge::Transform& transform, const glm::vec2& position = { 0.0f, 0.0f }, const glm::vec2& localScale = { 1.0f, 1.0f }) -> void {
-            setPosition(transform, position);
-            setLocalScale(transform, localScale);
+        auto configureTransform = [](ZeroXBridge::Transform2D& transform, const glm::vec2& position = { 0.0f, 0.0f }, const glm::vec2& localScale = { 1.0f, 1.0f }) -> void {
+            transform.translation   = position;
+            transform.scale         = localScale;
         };
 
         auto configureCollider = [](Collider2D& collider, const glm::vec2& size = { 1.0f, 1.0f }, const glm::vec2& normal = { 0.0f, 0.0f }) -> void {
@@ -243,16 +243,16 @@ namespace ZeroXGame
         constexpr size_t skullCount{ 4 };
         auto* skulls = allocator->requestMemoryArray<Skull>(skullCount);
 
-        setPosition(skulls[0].gameEntity.renderEntity.transform, { 3.0f, 0.0f });
+        skulls[0].gameEntity.renderEntity.transform.translation = { 3.0f, 0.0f };
         configureMaterial(skulls[0].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.0f, 0.1875f });
 
-        setPosition(skulls[1].gameEntity.renderEntity.transform, { 6.0f, 0.0f });
+        skulls[1].gameEntity.renderEntity.transform.translation = { 6.0f, 0.0f };
         configureMaterial(skulls[1].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.0f, 0.1875f });
 
-        setPosition(skulls[2].gameEntity.renderEntity.transform, { 9.0f, 0.0f });
+        skulls[2].gameEntity.renderEntity.transform.translation = { 9.0f, 0.0f };
         configureMaterial(skulls[2].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.0f, 0.1875f });
 
-        setPosition(skulls[3].gameEntity.renderEntity.transform, { 12.0f, 0.0f });
+        skulls[3].gameEntity.renderEntity.transform.translation = { 12.0f, 0.0f };
         configureMaterial(skulls[3].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.0f, 0.1875f });
 
             // -> Configure Mouns(s):
@@ -260,7 +260,7 @@ namespace ZeroXGame
         constexpr size_t mounsCount{ 1 };
         auto* mounsList = allocator->requestMemoryArray<Mouns>(mounsCount);
 
-        setPosition(mounsList[0].gameEntity.renderEntity.transform, { 7.0f, -4.0f });
+        mounsList[0].gameEntity.renderEntity.transform.translation = { 7.0f, -4.0f };
         configureMaterial(mounsList[0].gameEntity.renderEntity.material, { 0.0625f, 0.0625f }, { 0.0f, 0.125f });
 
             // -> Configure Player(s):
@@ -268,8 +268,8 @@ namespace ZeroXGame
         constexpr size_t playerCount{ 1 };
         auto* players = allocator->requestMemoryArray<Player>(playerCount);
 
-        setPosition(players[0].gameEntity.renderEntity.transform, { 0.0f, 0.0f });
-        players[0].gameEntity.renderEntity.material.uvScale = { 0.0625f, 0.0625f };
+        players[0].gameEntity.renderEntity.transform.translation    = { 0.0f, 0.0f };
+        players[0].gameEntity.renderEntity.material.uvScale         = { 0.0625f, 0.0625f };
 
         levels->backgrounds     = std::span<Background>(backgrounds, backgroundCount);
         levels->obstacles       = std::span<Obstacle>(obstacles, obstacleCount);
@@ -289,8 +289,13 @@ namespace ZeroXGame
         return { .input = input };
     }
 
-    uint64_t loadLevel(const ZeroXBridge::GameContext* context, GameAllocator* allocator, size_t index)
+    bool loadLevel(const ZeroXBridge::GameContext* context, GameAllocator* allocator, size_t index)
     {
+        if (!globalEngineFunctions || !ZeroXBridge::isValid(globalEngineFunctions))
+        {
+            return false;
+        }
+
         const GameMemoryView gameMemoryView = readGameMemory(reinterpret_cast<unsigned char*>(allocator->peek()));
         const size_t reservedByteSize       = getReservedByteSize(gameMemoryView);
 
@@ -309,8 +314,8 @@ namespace ZeroXGame
         allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = 1, .type = static_cast<MemoryType>(GameMemoryType::LEVEL), .size = sizeof(LevelView) });
         auto* liveLevel = allocator->requestMemoryArray<LevelView>(1);
 
-        auto resetPhysics = [](const ZeroXBridge::Transform& transform, PhysicsState& state) -> void {
-            state.currentPosition = getPosition(transform);
+        auto resetPhysics = [](const ZeroXBridge::Transform2D& transform, PhysicsState& state) -> void {
+            state.currentPosition = transform.translation;
             state.lastPosition    = state.currentPosition;
         };
 
@@ -447,9 +452,18 @@ namespace ZeroXGame
             ++colliderEntities;
         }
 
+        // Submit batched entity commands:
+
+        std::vector<ZeroXBridge::RenderEntity2D> backgroundRenderEntities;
+        std::vector<ZeroXBridge::RenderEntity2D> tiledRenderEntities;
+        std::vector<ZeroXBridge::RenderEntity2D> spriteRenderEntities;
+        std::vector<ZeroXBridge::RenderEntity2D> colliderRenderEntities;
+
+        return true;
+
         // Load entity sections:
 
-        const size_t entitySectionCount{ 4 };
+        /*const size_t entitySectionCount{ 4 };
         allocator->requestMemory<MemoryHeader>(MemoryHeader{ .count = static_cast<uint32_t>(entitySectionCount), .type = MemoryType::ENTITY_SECTION, .size = sizeof(ZeroXBridge::EntitySection) });
         auto* entitySections = allocator->requestMemoryArray<ZeroXBridge::EntitySection>(entitySectionCount);
 
@@ -548,7 +562,7 @@ namespace ZeroXGame
 
         allocator->requestMemory<MemoryHeader>();
 
-        return sectionOffset;
+        return sectionOffset;*/
     }
 
     void updateGame(GameAllocator* allocator, double deltaTime)

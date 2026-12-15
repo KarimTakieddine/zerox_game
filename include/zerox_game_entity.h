@@ -14,7 +14,7 @@ namespace ZeroXGame
 
     struct alignas(16) GameEntity
     {
-        ZeroXBridge::RenderEntity renderEntity;
+        ZeroXBridge::RenderEntity2D renderEntity;
         PhysicsState physicsState;
     };
 }

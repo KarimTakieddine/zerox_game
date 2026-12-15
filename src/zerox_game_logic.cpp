@@ -13,13 +13,13 @@ namespace
 		state.lastPosition = state.currentPosition;
 	}
 
-	void lerpPhysicsState(ZeroXGame::PhysicsState& state, ZeroXBridge::Transform& transform, float alpha)
+	void lerpPhysicsState(ZeroXGame::PhysicsState& state, ZeroXBridge::Transform2D& transform, float alpha)
 	{
 		const glm::vec2 lerpPosition =
 			state.lastPosition * (1.0f - alpha) +
 			state.currentPosition * alpha;
 
-		ZeroXGame::setPosition(transform, lerpPosition);
+		transform.translation = state.lastPosition * (1.0f - alpha) + state.currentPosition * alpha;
 	}
 
 	struct AABB
