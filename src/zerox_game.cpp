@@ -104,7 +104,7 @@ namespace ZeroXGame
 
         std::memcpy(uploadMegaTextureData.data(), megaTextureFile, 38);
         std::memcpy(uploadMegaTextureData.data() + 39, &textureIndex, sizeof(usize));
-        ZeroXBridge::Texture theMegaTexture = {
+        const ZeroXBridge::Texture theMegaTexture = {
             .width      = 1024,
             .height     = 1024,
             .format     = ZeroXBridge::TextureFormat::RGBA,
@@ -117,30 +117,16 @@ namespace ZeroXGame
         
         commands.push_back(uploadMegaTexture);
 
-        engineFunctions->submitRenderCommands(engineFunctions->handle, commands.data(), commands.size());
+        ++textureIndex;
 
-        /*constexpr const char* textureFiles[1] = {
-            "../../../textures/the_mega_texture.png"
-        };
+        constexpr usize backgroundTextureCount{ 2 };
 
-        ZeroXBridge::Texture theMegaTexture = {
-            .width      = 1024,
-            .height     = 1024,
-            .format     = ZeroXBridge::TextureFormat::RGBA,
-            .wrapModeS  = ZeroXBridge::TextureWrapMode::CLAMP_TO_EDGE,
-            .wrapModeT  = ZeroXBridge::TextureWrapMode::CLAMP_TO_EDGE,
-            .minFilter  = ZeroXBridge::TextureFilter::NEAREST,
-            .magFilter  = ZeroXBridge::TextureFilter::NEAREST
-        };
-
-        engineFunctions->uploadTextures(engineFunctions->handle, textureFiles, &theMegaTexture, 1);
-
-        constexpr const char* textureArrayFiles[2] = {
+        constexpr const char* textureArrayFiles[backgroundTextureCount] = {
             "../../../textures/test_background_0.png",
             "../../../textures/test_background_1.png"
         };
 
-        ZeroXBridge::Texture backgroundTexture = {
+        const ZeroXBridge::Texture backgroundTexture = {
             .width		= 1920,
 			.height		= 1080,
             .format     = ZeroXBridge::TextureFormat::RGBA,
@@ -150,7 +136,17 @@ namespace ZeroXGame
 			.magFilter	= ZeroXBridge::TextureFilter::LINEAR
         };
 
-        engineFunctions->uploadTextureArray(engineFunctions->handle, textureArrayFiles, 2, &backgroundTexture, 1);*/
+        ZeroXBridge::Command uploadTextureArray{ .type = ZeroXBridge::CommandType::UPLOAD_TEXTURE_ARRAY };
+        std::vector<std::byte>& uploadTextureArrayData = uploadTextureArray.paramData;
+        uploadTextureArrayData.resize(80 + 2 * sizeof(usize) + sizeof(ZeroXBridge::Texture));
+
+        std::memcpy(uploadTextureArrayData.data(), textureArrayFiles[0], 39);
+        std::memcpy(uploadTextureArrayData.data() + 40, textureArrayFiles[1], 39);
+        std::memcpy(uploadTextureArrayData.data() + 80, &textureIndex, sizeof(usize));
+        std::memcpy(uploadTextureArrayData.data() + 80 + sizeof(usize), &backgroundTextureCount, sizeof(usize));
+        std::memcpy(uploadTextureArrayData.data() + 80 + 2 * sizeof(usize), &backgroundTexture, sizeof(ZeroXBridge::Texture));
+
+        engineFunctions->submitRenderCommands(engineFunctions->handle, commands.data(), commands.size());
 
         ZeroXBridge::AudioSound characterJumpSound{
             .type   = ZeroXBridge::SoundType::SOUND_EFFECT,
