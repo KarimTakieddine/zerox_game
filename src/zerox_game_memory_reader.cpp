@@ -1,5 +1,4 @@
 #include <zerox_input.h>
-#include <zerox_render_descriptor.h>
 
 #include "zerox_game_memory_reader.hpp"
 
@@ -54,8 +53,7 @@ namespace ZeroXGame
 
 		return {
 			.level				= level,
-			.colliderEntities	= ::readMemoryBlock<Collider2DEntity>(data, &offset),
-			.entitySections		= ::readMemoryBlock<ZeroXBridge::EntitySection>(data, &offset)
+			.colliderEntities	= ::readMemoryBlock<Collider2DEntity>(data, &offset)
 		};
 	}
 }

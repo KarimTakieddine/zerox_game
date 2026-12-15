@@ -138,13 +138,15 @@ namespace ZeroXGame
 
         ZeroXBridge::Command uploadTextureArray{ .type = ZeroXBridge::CommandType::UPLOAD_TEXTURE_ARRAY };
         std::vector<std::byte>& uploadTextureArrayData = uploadTextureArray.paramData;
-        uploadTextureArrayData.resize(80 + 2 * sizeof(usize) + sizeof(ZeroXBridge::Texture));
+        uploadTextureArrayData.resize(2 * sizeof(usize) + sizeof(ZeroXBridge::Texture) + 80);
 
-        std::memcpy(uploadTextureArrayData.data(), textureArrayFiles[0], 39);
-        std::memcpy(uploadTextureArrayData.data() + 40, textureArrayFiles[1], 39);
-        std::memcpy(uploadTextureArrayData.data() + 80, &textureIndex, sizeof(usize));
-        std::memcpy(uploadTextureArrayData.data() + 80 + sizeof(usize), &backgroundTextureCount, sizeof(usize));
-        std::memcpy(uploadTextureArrayData.data() + 80 + 2 * sizeof(usize), &backgroundTexture, sizeof(ZeroXBridge::Texture));
+        std::memcpy(uploadTextureArrayData.data(), &textureIndex, sizeof(usize));
+        std::memcpy(uploadTextureArrayData.data() + sizeof(usize), &backgroundTextureCount, sizeof(usize));
+        std::memcpy(uploadTextureArrayData.data() + 2 * sizeof(usize), &backgroundTexture, sizeof(ZeroXBridge::Texture));
+        std::memcpy(uploadTextureArrayData.data() + 2 * sizeof(usize) + sizeof(ZeroXBridge::Texture), textureArrayFiles[0], 39);
+        std::memcpy(uploadTextureArrayData.data() + 2 * sizeof(usize) + sizeof(ZeroXBridge::Texture) + 40, textureArrayFiles[1], 39);
+
+        commands.push_back(uploadTextureArray);
 
         engineFunctions->submitRenderCommands(engineFunctions->handle, commands.data(), commands.size());
 
