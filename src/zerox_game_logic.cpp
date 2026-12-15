@@ -180,14 +180,6 @@ namespace ZeroXGame
 			/*fixedUpdateObstacle(obstacle, deltaTime);*/
 		}
 
-		for (size_t i = 0; i < movingPlatforms.size(); ++i)
-		{
-			auto* movingPlatform = movingPlatforms.data() + i;
-
-			::savePhysicsState(movingPlatform->obstacle.gameEntity.physicsState);
-			fixedUpdateMovingPlatform(movingPlatform, deltaTime);
-		}
-
 		for (size_t i = 0; i < skulls.size(); ++i)
 		{
 			auto* skull = skulls.data() + i;
@@ -211,6 +203,14 @@ namespace ZeroXGame
 			::savePhysicsState(player->gameEntity.physicsState);
 			fixedUpdatePlayer(player, deltaTime, input);
 
+			for (size_t i = 0; i < movingPlatforms.size(); ++i)
+			{
+				auto* movingPlatform = movingPlatforms.data() + i;
+
+				::savePhysicsState(movingPlatform->obstacle.gameEntity.physicsState);
+				fixedUpdateMovingPlatform(movingPlatform, &player->gameEntity.physicsState, deltaTime);
+			}
+
 			const Collider2D& playerCollider = player->collider;
 
 			// TODO(Karim): Also moving platforms
@@ -225,13 +225,33 @@ namespace ZeroXGame
 					player->gameEntity.physicsState,
 					obstacle->gameEntity.physicsState,
 					playerCollider,
-					obstacle->collider))
+					obstacleCollider))
 				{
 					onCollisionEnter(player, obstacleCollider);
 				}
 				else
 				{
 					onCollisionExit(player, obstacleCollider);
+				}
+			}
+
+			for (size_t j = 0; j < movingPlatforms.size(); ++j)
+			{
+				auto* movingPlaform = movingPlatforms.data() + j;
+
+				const Collider2D& movingPlatformCollider = movingPlaform->obstacle.collider;
+
+				if (::resolveCollisions(
+					player->gameEntity.physicsState,
+					movingPlaform->obstacle.gameEntity.physicsState,
+					playerCollider,
+					movingPlatformCollider))
+				{
+					onCollisionEnter(player, movingPlatformCollider);
+				}
+				else
+				{
+					onCollisionExit(player, movingPlatformCollider);
 				}
 			}
 		}

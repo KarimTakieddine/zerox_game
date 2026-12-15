@@ -3,7 +3,7 @@
 #include <span>
 
 #include <zerox_input.h>
-#include <zerox_memory_header.hpp>
+#include <zerox_memory_header.h>
 
 #include "zerox_enemy_types.h"
 #include "zerox_game_animation.h"

@@ -2,7 +2,7 @@
 
 #include <bump_allocator.hpp>
 
-#include <zerox_memory_header.hpp>
+#include <zerox_memory_header.h>
 
 namespace ZeroXGame
 {

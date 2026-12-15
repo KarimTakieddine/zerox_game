@@ -1,4 +1,5 @@
 #include <zerox_audio.h>
+#include <zerox_command_buffer.h>
 #include <zerox_entity_section.h>
 #include <zerox_texture.h>
 
@@ -95,7 +96,36 @@ namespace ZeroXGame
             return { };
         }
 
-        constexpr const char* textureFiles[1] = {
+        size_t textureIndex{ 0 };
+
+        ZeroXBridge::CommandBuffer commandBuffer;
+
+        std::vector<ZeroXBridge::Command>& commands = commandBuffer.commands;
+
+        constexpr const char* megaTextureFile = "../../../textures/the_mega_texture.png";
+
+        ZeroXBridge::Command uploadMegaTexture{ .type = ZeroXBridge::CommandType::UPLOAD_TEXTURE };
+        std::vector<std::byte>& uploadMegaTextureData = uploadMegaTexture.paramData;
+        uploadMegaTextureData.resize(39 + sizeof(size_t) + sizeof(ZeroXBridge::Texture));
+
+        std::memcpy(uploadMegaTextureData.data(), megaTextureFile, 38);
+        std::memcpy(uploadMegaTextureData.data() + 39, &textureIndex, sizeof(size_t));
+        ZeroXBridge::Texture theMegaTexture = {
+            .width      = 1024,
+            .height     = 1024,
+            .format     = ZeroXBridge::TextureFormat::RGBA,
+            .wrapModeS  = ZeroXBridge::TextureWrapMode::CLAMP_TO_EDGE,
+            .wrapModeT  = ZeroXBridge::TextureWrapMode::CLAMP_TO_EDGE,
+            .minFilter  = ZeroXBridge::TextureFilter::NEAREST,
+            .magFilter  = ZeroXBridge::TextureFilter::NEAREST
+        };
+        std::memcpy(uploadMegaTextureData.data() + 39 + sizeof(size_t), &theMegaTexture, sizeof(ZeroXBridge::Texture));
+        
+        commands.push_back(uploadMegaTexture);
+
+        engineFunctions->submitRenderCommands(engineFunctions->handle, commands.data(), commands.size());
+
+        /*constexpr const char* textureFiles[1] = {
             "../../../textures/the_mega_texture.png"
         };
 
@@ -126,7 +156,7 @@ namespace ZeroXGame
 			.magFilter	= ZeroXBridge::TextureFilter::LINEAR
         };
 
-        engineFunctions->uploadTextureArray(engineFunctions->handle, textureArrayFiles, 2, &backgroundTexture, 1);
+        engineFunctions->uploadTextureArray(engineFunctions->handle, textureArrayFiles, 2, &backgroundTexture, 1);*/
 
         ZeroXBridge::AudioSound characterJumpSound{
             .type   = ZeroXBridge::SoundType::SOUND_EFFECT,
@@ -159,8 +189,7 @@ namespace ZeroXGame
         auto configureMaterial = [](ZeroXBridge::Material& material, const glm::vec2& uvScale = { 1.0f, 1.0f }, const glm::vec2& uvOffset = { 0.0f, 0.0f }, uint64_t tileSizeX = 1, uint64_t tileSizeY = 1) -> void {
             material.uvScale    = uvScale;
             material.uvOffset   = uvOffset;
-            material.tileSizeX  = tileSizeX;
-            material.tileSizeY  = tileSizeY;
+            material.tileSize   = { tileSizeX, tileSizeY };
         };
 
             // -> Configure background(s):
